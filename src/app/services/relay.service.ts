@@ -1,6 +1,7 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import NDK, { NDKEvent, NDKKind, NDKRelaySet } from '@nostr-dev-kit/ndk';
 import { Subject } from 'rxjs';
+import { NetworkService } from './network.service';
 
 export interface ProjectUpdate {
   version?: number;
@@ -23,12 +24,29 @@ export interface ProjectUpdate {
   providedIn: 'root',
 })
 export class RelayService {
+  private networkService = inject(NetworkService);
   private ndk: NDK | null = null;
   private isConnected = false;
   private connectionReady: Promise<void>;
   private readonly relayConnectTimeoutMs = 4000;
   public relayUrls = signal<string[]>([]);
-  private defaultRelays = ['wss://relay.angor.io', 'wss://relay2.angor.io', 'wss://relay.damus.io', 'wss://nos.lol'];
+
+  private readonly mainnetDefaultRelays = [
+    'wss://relay.angor.io',
+    'wss://relay2.angor.io',
+    'wss://relay.damus.io',
+    'wss://nos.lol',
+  ];
+
+  // Angornet (testnet): dedicated test relays first so testnet projects are published/discovered there.
+  // relay.angor.io / relay2.angor.io are kept for a transition period because existing testnet projects
+  // were published to them; remove once those have aged out.
+  private readonly testnetDefaultRelays = [
+    'wss://test.relay.angor.io',
+    'wss://test.relay2.angor.io',
+    'wss://relay.angor.io',
+    'wss://relay2.angor.io',
+  ];
 
   public loading = signal<boolean>(false);
   public profileUpdates = new Subject<NDKEvent>();
@@ -40,12 +58,17 @@ export class RelayService {
     this.connectionReady = this.initializeRelays();
   }
 
+  /** Relay list is persisted per network; the legacy un-suffixed key is treated as the mainnet list. */
+  private getStorageKey(): string {
+    return this.networkService.isMain() ? 'angor-hub-relays' : 'angor-hub-relays-test';
+  }
+
   private loadRelaysFromStorage(): void {
-    const savedRelays = localStorage.getItem('angor-hub-relays');
+    const savedRelays = localStorage.getItem(this.getStorageKey());
     if (savedRelays) {
       this.relayUrls.set(JSON.parse(savedRelays));
     } else {
-      this.relayUrls.set([...this.defaultRelays]);
+      this.relayUrls.set(this.getDefaultRelays());
     }
   }
 
@@ -58,7 +81,7 @@ export class RelayService {
   }
 
   public saveRelaysToStorage(): void {
-    localStorage.setItem('angor-hub-relays', JSON.stringify(this.relayUrls()));
+    localStorage.setItem(this.getStorageKey(), JSON.stringify(this.relayUrls()));
   }
 
   public async reconnectToRelays(): Promise<void> {
@@ -286,9 +309,9 @@ export class RelayService {
     }
   }
 
-  // Add this new method to get default relays
+  /** Default relays for the currently selected network. */
   public getDefaultRelays(): string[] {
-    return [...this.defaultRelays];
+    return this.networkService.isMain() ? [...this.mainnetDefaultRelays] : [...this.testnetDefaultRelays];
   }
 
   /**
