@@ -5,6 +5,7 @@ import { IndexedProject, IndexerService } from '../../services/indexer.service';
 import { NetworkService } from '../../services/network.service';
 import { BitcoinUtilsService } from '../../services/bitcoin.service';
 import { UtilsService } from '../../services/utils.service';
+import { resizedImageUrl } from '../../services/image-url';
 import { TitleService } from '../../services/title.service';
 import { MetaService } from '../../services/meta.service';
 import { DenyService } from '../../services/deny.service';
@@ -684,6 +685,11 @@ export class ExploreComponent implements OnInit, AfterViewInit, OnDestroy {
 
   getBannerStyle(project: IndexedProject): string {
     return this.getRandomColor(project.projectIdentifier);
+  }
+
+  /** Card images, optionally via the configured resizer (see image-url.ts). */
+  cardImage(url: string | undefined | null, width: number): string | undefined {
+    return resizedImageUrl(url, width);
   }
 
   handleBannerError(projectId: string): void {
