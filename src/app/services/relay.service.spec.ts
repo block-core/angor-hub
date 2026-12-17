@@ -74,3 +74,32 @@ describe('RelayService project discovery subscription', () => {
     expect(stop).toHaveBeenCalledTimes(2);
   }));
 });
+
+describe('RelayService connection wait', () => {
+  it('waits for a relay to open instead of retrying after the socket is merely created', fakeAsync(() => {
+    const service = Object.create(RelayService.prototype) as RelayService;
+    (service as any).relayUrls = () => ['wss://a.example'];
+    (service as any).relayConnectTimeoutMs = 4000;
+    const ndk = new NDK({ explicitRelayUrls: ['wss://a.example'] });
+    const relay = ndk.pool.getRelay('wss://a.example', false);
+    // connect() resolves immediately (socket created) but relay is not yet open.
+    spyOn(relay, 'connect').and.resolveTo();
+    let open = false;
+    spyOn(ndk.pool, 'connectedRelays').and.callFake(() => open ? [relay] : []);
+    spyOn(console, 'log');
+    const warn = spyOn(console, 'warn');
+
+    let done = false;
+    void (service as any).connectWithRetry(ndk).then(() => done = true);
+    flushMicrotasks();
+    tick(300);
+    expect(done).toBeFalse();
+
+    open = true;
+    ndk.pool.emit('relay:connect', relay);
+    tick(250); // grace period for sibling relays
+    flushMicrotasks();
+    expect(done).toBeTrue();
+    expect(warn).not.toHaveBeenCalled(); // no "Connection attempt 1 failed"
+  }));
+});
