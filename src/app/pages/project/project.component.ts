@@ -624,6 +624,13 @@ export class ProjectComponent implements OnInit, OnDestroy {
 
     this.projectId = id;
 
+    // Start the on-chain lookup right away (plain HTTP) when the project is not
+    // already loaded, so it overlaps relay connection and the deny-list fetch
+    // instead of waiting behind them. The result is only used after the deny list
+    // is loaded (below), so filtering is unchanged.
+    const earlyLookup = this.indexer.getProject(id) ? undefined : this.indexer.fetchProject(id);
+    earlyLookup?.catch(() => undefined); // errors are surfaced where it is awaited below
+
     // Ensure deny list is fresh from Nostr before filtering.
     // The actual deny check (by founderKey) happens after the project data is fetched below.
     await this.denyService.loadDenyList();
@@ -635,7 +642,7 @@ export class ProjectComponent implements OnInit, OnDestroy {
     try {
 
       if (!projectData) {
-        projectData = await this.indexer.fetchProject(id);
+        projectData = await (earlyLookup ?? this.indexer.fetchProject(id));
       }
 
 
