@@ -282,7 +282,7 @@
           <div class="h-52 relative bg-surface-ground overflow-hidden">
             @if (shouldShowBannerImage(project)) {
               <img
-                [src]="project.metadata?.['banner']"
+                [src]="cardImage(project.metadata?.['banner'], 640)"
                 loading="lazy"
                 class="w-full h-full object-cover transition-opacity duration-300"
                 [class.opacity-0]="!isBannerImageLoaded(project.projectIdentifier)"
@@ -341,7 +341,7 @@
               @if (shouldShowProfileImage(project)) {
                 <div class="relative w-20 h-20 rounded-full border-4 border-surface-card shadow-2xl transition-transform duration-300 group-hover:scale-110 overflow-hidden">
                   <img
-                    [src]="project.metadata?.['picture']"
+                    [src]="cardImage(project.metadata?.['picture'], 160)"
                     loading="lazy"
                     class="w-full h-full object-cover transition-opacity duration-300"
                     (error)="handleProfileError(project.projectIdentifier)"
