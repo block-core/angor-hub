@@ -281,16 +281,20 @@
           <!-- Banner Section -->
           <div class="h-52 relative bg-surface-ground overflow-hidden">
             @if (shouldShowBannerImage(project)) {
-              <img
-                [src]="cardImage(project.metadata?.['banner'], 640)"
-                loading="lazy"
-                class="w-full h-full object-cover transition-opacity duration-300"
-                [class.opacity-0]="!isBannerImageLoaded(project.projectIdentifier)"
-                [class.opacity-100]="isBannerImageLoaded(project.projectIdentifier)"
-                (error)="handleBannerError(project.projectIdentifier)"
-                (load)="onBannerImageLoad(project.projectIdentifier)"
-                alt="Project banner"
-              />
+              <!-- Render the <img> only once the 1 MB size check has passed (an <img> without src fires 'error'). -->
+              @let bannerSrc = cardImage(project.metadata?.['banner'], 640);
+              @if (bannerSrc) {
+                <img
+                  [src]="bannerSrc"
+                  loading="lazy"
+                  class="w-full h-full object-cover transition-opacity duration-300"
+                  [class.opacity-0]="!isBannerImageLoaded(project.projectIdentifier)"
+                  [class.opacity-100]="isBannerImageLoaded(project.projectIdentifier)"
+                  (error)="handleBannerError(project.projectIdentifier)"
+                  (load)="onBannerImageLoad(project.projectIdentifier)"
+                  alt="Project banner"
+                />
+              }
               @if (!isBannerImageLoaded(project.projectIdentifier)) {
                 <div class="absolute inset-0 bg-gradient-to-br from-surface-ground via-surface-hover to-surface-ground animate-pulse">
                   <div class="absolute inset-0 bg-gradient-to-tr from-primary/5 to-transparent"></div>
@@ -340,16 +344,19 @@
             <div class="absolute -top-12 left-5 z-10">
               @if (shouldShowProfileImage(project)) {
                 <div class="relative w-20 h-20 rounded-full border-4 border-surface-card shadow-2xl transition-transform duration-300 group-hover:scale-110 overflow-hidden">
-                  <img
-                    [src]="cardImage(project.metadata?.['picture'], 160)"
-                    loading="lazy"
-                    class="w-full h-full object-cover transition-opacity duration-300"
-                    (error)="handleProfileError(project.projectIdentifier)"
-                    (load)="onProfileImageLoad(project.projectIdentifier)"
-                    [class.opacity-0]="!isProfileImageLoaded(project.projectIdentifier)"
-                    [class.opacity-100]="isProfileImageLoaded(project.projectIdentifier)"
-                    alt="Project profile"
-                  />
+                  @let profileSrc = cardImage(project.metadata?.['picture'], 160);
+                  @if (profileSrc) {
+                    <img
+                      [src]="profileSrc"
+                      loading="lazy"
+                      class="w-full h-full object-cover transition-opacity duration-300"
+                      (error)="handleProfileError(project.projectIdentifier)"
+                      (load)="onProfileImageLoad(project.projectIdentifier)"
+                      [class.opacity-0]="!isProfileImageLoaded(project.projectIdentifier)"
+                      [class.opacity-100]="isProfileImageLoaded(project.projectIdentifier)"
+                      alt="Project profile"
+                    />
+                  }
                   @if (!isProfileImageLoaded(project.projectIdentifier)) {
                     <div class="absolute inset-0 bg-surface-ground animate-pulse">
                       <div class="absolute inset-2 bg-surface-hover rounded-full animate-pulse"></div>
