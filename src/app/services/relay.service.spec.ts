@@ -2,6 +2,55 @@ import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import NDK, { NDKEvent, NDKRelay, NDKRelaySet } from '@nostr-dev-kit/ndk';
 import { RelayService } from './relay.service';
 
+describe('RelayService one-shot queries release their subscriptions', () => {
+  let service: RelayService;
+  let listeners: Record<string, (event?: NDKEvent) => void>;
+  let stop: jasmine.Spy;
+  let subscribe: jasmine.Spy;
+
+  beforeEach(() => {
+    service = Object.create(RelayService.prototype) as RelayService;
+    listeners = {};
+    stop = jasmine.createSpy('stop');
+    const ndk = new NDK({ explicitRelayUrls: ['wss://a.example'] });
+    subscribe = spyOn(ndk, 'subscribe').and.returnValue({
+      on: (name: string, callback: (event?: NDKEvent) => void) => listeners[name] = callback,
+      stop,
+    } as unknown as ReturnType<NDK['subscribe']>);
+    spyOn(service, 'ensureConnected').and.resolveTo(ndk);
+  });
+
+  it('fetchProfile closes the subscription on EOSE and asks NDK to close on EOSE', fakeAsync(() => {
+    let done = false;
+    void service.fetchProfile(['pk']).then(() => done = true);
+    flushMicrotasks();
+    expect(subscribe.calls.mostRecent().args[1]).toEqual({ closeOnEose: true });
+    expect(done).toBeFalse();
+    listeners['eose']();
+    flushMicrotasks();
+    expect(done).toBeTrue();
+    expect(stop).toHaveBeenCalledTimes(1);
+  }));
+
+  it('fetchContent closes the subscription on EOSE', fakeAsync(() => {
+    void service.fetchContent(['pk']);
+    flushMicrotasks();
+    listeners['eose']();
+    flushMicrotasks();
+    expect(stop).toHaveBeenCalledTimes(1);
+  }));
+
+  it('closes and resolves after the timeout when a relay never sends EOSE', fakeAsync(() => {
+    let done = false;
+    void service.fetchProfile(['pk']).then(() => done = true);
+    flushMicrotasks();
+    tick(5000);
+    flushMicrotasks();
+    expect(done).toBeTrue();
+    expect(stop).toHaveBeenCalledTimes(1);
+  }));
+});
+
 describe('RelayService project discovery subscription', () => {
   let service: RelayService;
   let listeners: Record<string, (event?: NDKEvent) => void>;
