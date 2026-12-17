@@ -194,6 +194,20 @@ describe('IndexerService discovery', () => {
     expect(service.discoveryError()).toBeNull();
   }));
 
+  it('starts the on-chain lookup while lists load but does not return before they are loaded', fakeAsync(() => {
+    const deny = TestBed.inject(DenyService);
+    let release!: () => void;
+    spyOn(deny, 'loadDenyList').and.returnValue(new Promise<void>(resolve => release = resolve));
+    let result: { projectIdentifier: string } | null | undefined;
+    void service.fetchProject('angor1detail').then(project => result = project);
+    flushMicrotasks();
+    expect(validate).toHaveBeenCalledWith('angor1detail'); // lookup already running
+    expect(result).toBeUndefined(); // ...but filtering lists are not ready yet
+    release();
+    flushMicrotasks();
+    expect(result?.projectIdentifier).toBe('angor1detail');
+  }));
+
   it('keeps project-detail failures separate from successful discovery', fakeAsync(() => {
     service.error.set('Project statistics unavailable');
     relay.fetchNostrProjects.and.resolveTo([announcement('angor1separate')]);

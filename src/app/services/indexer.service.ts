@@ -1191,17 +1191,18 @@ export class IndexerService {
    * Mirrors MempoolIndexerAngorApi.GetProjectByIdAsync (ReadFromAngorApi=false).
    */
   async fetchProject(id: string): Promise<IndexedProject | null> {
-    // Ensure deny list and whitelist are loaded before filtering
-    await Promise.all([
+    // The on-chain lookup is plain HTTP and independent of relays and lists, so run
+    // it alongside them instead of queueing behind relay connection + two list
+    // fetches. We still do not return until both lists are loaded.
+    const listsReady = Promise.all([
       this.denyService.loadDenyList(),
       this.featuredService.loadFeaturedProjects()
-    ]);
-    this.hubConfig.setListsLoaded(true);
+    ]).then(() => this.hubConfig.setListsLoaded(true));
 
     try {
       this.loading.set(true);
 
-      const onChain = await this.fetchProjectFromMempool(id);
+      const [onChain] = await Promise.all([this.fetchProjectFromMempool(id), listsReady]);
       if (!onChain) return null;
 
       return {
