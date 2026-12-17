@@ -6,6 +6,7 @@ import { NetworkService } from '../../services/network.service';
 import { BitcoinUtilsService } from '../../services/bitcoin.service';
 import { UtilsService } from '../../services/utils.service';
 import { resizedImageUrl } from '../../services/image-url';
+import { isImageOversized } from '../../services/image-size-guard';
 import { TitleService } from '../../services/title.service';
 import { MetaService } from '../../services/meta.service';
 import { DenyService } from '../../services/deny.service';
@@ -687,9 +688,37 @@ export class ExploreComponent implements OnInit, AfterViewInit, OnDestroy {
     return this.getRandomColor(project.projectIdentifier);
   }
 
-  /** Card images, optionally via the configured resizer (see image-url.ts). */
+  /** Per-URL result of the 1 MB size check (see image-size-guard.ts). */
+  private imageSizeStatus = signal<Map<string, 'ok' | 'oversized'>>(new Map());
+  private imageChecksStarted = new Set<string>();
+
+  /**
+   * Card images, optionally via the configured resizer (see image-url.ts).
+   * Images over 1 MB are never downloaded: the src is withheld until the host
+   * reports the size, and stays unset for oversized files (placeholder shown).
+   * A configured resizer already guarantees small output, so it skips the check.
+   */
   cardImage(url: string | undefined | null, width: number): string | undefined {
-    return resizedImageUrl(url, width);
+    const src = resizedImageUrl(url, width);
+    if (!src || src !== url) return src;
+    const status = this.imageSizeStatus().get(src);
+    if (!status) {
+      this.checkImageSize(src);
+      return undefined;
+    }
+    return status === 'ok' ? src : undefined;
+  }
+
+  isImageOversized(url: string | undefined | null): boolean {
+    return !!url && this.imageSizeStatus().get(url) === 'oversized';
+  }
+
+  private checkImageSize(url: string): void {
+    if (this.imageChecksStarted.has(url)) return;
+    this.imageChecksStarted.add(url);
+    void isImageOversized(url).then((oversized) => {
+      this.imageSizeStatus.update((map) => new Map(map).set(url, oversized ? 'oversized' : 'ok'));
+    });
   }
 
   handleBannerError(projectId: string): void {
@@ -713,11 +742,13 @@ export class ExploreComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   shouldShowBannerImage(project: any): boolean {
-    return !!project.metadata?.['banner'] && !this.hasBannerFailed(project.projectIdentifier);
+    return !!project.metadata?.['banner'] && !this.hasBannerFailed(project.projectIdentifier)
+      && !this.isImageOversized(project.metadata?.['banner']);
   }
 
   shouldShowProfileImage(project: any): boolean {
-    return !!project.metadata?.['picture'] && !this.hasProfileFailed(project.projectIdentifier);
+    return !!project.metadata?.['picture'] && !this.hasProfileFailed(project.projectIdentifier)
+      && !this.isImageOversized(project.metadata?.['picture']);
   }
 
   onBannerImageLoad(projectId: string): void {
