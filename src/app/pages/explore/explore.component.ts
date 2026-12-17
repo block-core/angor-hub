@@ -8,6 +8,7 @@ import { UtilsService } from '../../services/utils.service';
 import { TitleService } from '../../services/title.service';
 import { MetaService } from '../../services/meta.service';
 import { DenyService } from '../../services/deny.service';
+import { FeaturedService } from '../../services/featured.service';
 import { profileFromEvent } from '@nostr-dev-kit/ndk';
 import { RouterLink } from '@angular/router';
 import { ExploreStateService } from '../../services/explore-state.service';
@@ -62,6 +63,7 @@ export class ExploreComponent implements OnInit, AfterViewInit, OnDestroy {
   private title = inject(TitleService);
   private metaService = inject(MetaService);
   private denyService = inject(DenyService);
+  private featuredService = inject(FeaturedService);
 
   // Expose skeleton count
   readonly SKELETON_COUNT = SKELETON_COUNT;
@@ -283,8 +285,12 @@ export class ExploreComponent implements OnInit, AfterViewInit, OnDestroy {
     this.setupProjectStatsObserver();
 
     try {
-      // Force reload deny list to ensure it's fresh from Nostr
-      await this.denyService.reloadDenyList();
+      // Force reload deny list to ensure it's fresh from Nostr. Load the whitelist
+      // in parallel (it was previously fetched serially inside project discovery).
+      await Promise.all([
+        this.denyService.reloadDenyList(),
+        this.featuredService.loadFeaturedProjects(),
+      ]);
 
       if (this.exploreState.hasState && this.indexer.projects().length > 0) {
         console.log(`[Angor Debug] ExploreComponent.ngOnInit: hasState=${this.exploreState.hasState}, projects.length=${this.indexer.projects().length} → restoring cached state, offset=${this.exploreState.offset}`);
