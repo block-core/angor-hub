@@ -120,26 +120,29 @@ export class RelayService {
         throw new Error('No relays configured');
       }
 
-      const results = await Promise.allSettled(
+      // NDK's relay.connect() resolves as soon as the WebSocket is *created*, not
+      // when it opens. Checking connectedRelays() right after it always sees 0 on
+      // a cold start, which used to burn a full retryDelay on every page load (and
+      // on slow mobile links could exhaust all retries before any relay opened).
+      // Wait for the first relay to actually report connected instead.
+      await Promise.allSettled(
         configuredRelays.map((relay) => relay.connect(this.relayConnectTimeoutMs, false))
       );
+      await this.waitForFirstRelay(ndk, this.relayConnectTimeoutMs);
 
       const connectedCount = ndk.pool.connectedRelays().length;
-      const failedCount = results.filter((result) => result.status === 'rejected').length;
+      const pendingCount = configuredRelays.length - connectedCount;
 
       if (connectedCount > 0) {
-        if (failedCount > 0) {
-          console.warn(`Connected to ${connectedCount}/${configuredRelays.length} relays; continuing without ${failedCount} unavailable relay(s)`);
+        if (pendingCount > 0) {
+          console.log(`Connected to ${connectedCount}/${configuredRelays.length} relays; ${pendingCount} still connecting or unavailable`);
         } else {
           console.log(`Connected to ${connectedCount} relays`);
         }
         return;
       }
 
-      const rejectedResult = results.find(
-        (result): result is PromiseRejectedResult => result.status === 'rejected'
-      );
-      lastError = rejectedResult?.reason ?? new Error('No relays connected');
+      lastError = new Error('No relays connected');
       console.warn(`Connection attempt ${attempt} failed:`, lastError);
 
       if (attempt < maxRetries) {
@@ -148,6 +151,25 @@ export class RelayService {
     }
 
     throw lastError instanceof Error ? lastError : new Error('Failed to connect to any relay');
+  }
+
+  /**
+   * Resolves once at least one pool relay is connected (plus a short grace
+   * period so sibling relays that open a few ms later are included in the
+   * first query), or after timeoutMs.
+   */
+  private waitForFirstRelay(ndk: NDK, timeoutMs: number): Promise<void> {
+    const grace = 250;
+    if (this.hasConnectedRelays(ndk)) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const onConnect = () => { cleanup(); setTimeout(resolve, grace); };
+      const timer = setTimeout(() => { cleanup(); resolve(); }, timeoutMs);
+      const cleanup = () => {
+        clearTimeout(timer);
+        ndk.pool.off('relay:connect', onConnect);
+      };
+      ndk.pool.on('relay:connect', onConnect);
+    });
   }
 
   private async initializeRelays() {
