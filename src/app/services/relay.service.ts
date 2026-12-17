@@ -1,5 +1,5 @@
 import { Injectable, signal } from '@angular/core';
-import NDK, { NDKEvent, NDKKind, NDKRelaySet } from '@nostr-dev-kit/ndk';
+import NDK, { NDKEvent, NDKKind, NDKRelaySet, NDKSubscription } from '@nostr-dev-kit/ndk';
 import { Subject } from 'rxjs';
 
 export interface ProjectUpdate {
@@ -190,6 +190,22 @@ export class RelayService {
     }
   }
 
+  /**
+   * Resolves on EOSE, or after timeoutMs if a relay never answers, and always
+   * closes the subscription so it cannot linger on the relay connection.
+   */
+  private waitForEoseAndClose(sub: NDKSubscription, timeoutMs = 5000): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        sub.stop();
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      sub.on('eose', finish);
+    });
+  }
+
   async fetchProfile(pubkeys: string[]): Promise<void> {
     try {
       const ndk = await this.ensureConnected();
@@ -200,11 +216,11 @@ export class RelayService {
         limit: pubkeys.length,
       };
 
-      const sub = ndk.subscribe(filter);
-
-      const timeout = setTimeout(() => {
-        // sub.close();
-      }, 5000);
+      // One-shot query: close it once the relays have answered. Open REQs count
+      // against the relay's per-connection cap (strfry on relay.angor.io allows 20);
+      // leaking them made later profile/content requests fail with
+      // "too many concurrent REQs" after a handful of project visits.
+      const sub = ndk.subscribe(filter, { closeOnEose: true });
 
       sub.on('event', (event: NDKEvent) => {
         try {
@@ -214,13 +230,7 @@ export class RelayService {
         }
       });
 
-      // Wait for batch completion
-      await new Promise((resolve) => {
-        sub.on('eose', () => {
-          clearTimeout(timeout);
-          resolve(null);
-        });
-      });
+      await this.waitForEoseAndClose(sub);
     } catch (error) {
       console.error('Error fetching profiles:', error);
     }
@@ -253,11 +263,7 @@ export class RelayService {
 
       const filter = [filter1, filter2, filter3];
 
-      const sub = ndk.subscribe(filter);
-
-      const timeout = setTimeout(() => {
-        // sub.close();
-      }, 5000);
+      const sub = ndk.subscribe(filter, { closeOnEose: true });
 
       sub.on('event', (event: NDKEvent) => {
         try {
@@ -267,13 +273,7 @@ export class RelayService {
         }
       });
 
-      // Wait for batch completion
-      await new Promise((resolve) => {
-        sub.on('eose', () => {
-          clearTimeout(timeout);
-          resolve(null);
-        });
-      });
+      await this.waitForEoseAndClose(sub);
     } catch (error) {
       console.error('Error fetching profiles:', error);
     }
