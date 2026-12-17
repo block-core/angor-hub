@@ -23,7 +23,9 @@ describe('IndexerService discovery', () => {
   const proof = (nostrEventId: string): CachedProjectValidation => ({
     nostrEventId, founderKey: 'founder', trxId: 'transaction', createdOnBlock: 123,
   });
-  const noise = (count = 128): NDKEvent[] => Array.from({ length: count }, (_, i) => new NDKEvent(undefined, {
+  // Must match IndexerService.LIMIT: a full page means "there may be more".
+  const PAGE = 500;
+  const noise = (count = PAGE): NDKEvent[] => Array.from({ length: count }, (_, i) => new NDKEvent(undefined, {
     id: `noise-${i}`, pubkey: 'a'.repeat(64), kind: 3030, tags: [], created_at: 999 - i, content: '0xunrelated',
   }));
 
@@ -56,14 +58,14 @@ describe('IndexerService discovery', () => {
     void service.fetchProjects();
     flushMicrotasks();
     expect(relay.fetchNostrProjects.calls.first().args[0]).toBeGreaterThan(8);
-    expect(relay.fetchNostrProjects.calls.argsFor(1)[1]).toBe(871);
+    expect(relay.fetchNostrProjects.calls.argsFor(1)[1]).toBe(999 - (PAGE - 1) - 1);
     expect(service.projects().map(p => p.projectIdentifier)).toEqual(['angor1older']);
     expect(service.isComplete()).toBeTrue();
   }));
 
   it('keeps scanning when an entire candidate page fails on-chain validation', fakeAsync(() => {
     relay.fetchNostrProjects.and.returnValues(
-      Promise.resolve([announcement('angor1invalid'), ...noise(127)]),
+      Promise.resolve([announcement('angor1invalid'), ...noise(PAGE - 1)]),
       Promise.resolve([announcement('angor1older')]),
     );
     validate.and.callFake(async id => id === 'angor1invalid' ? null : proof(id));
@@ -75,7 +77,7 @@ describe('IndexerService discovery', () => {
 
   it('does not finish a page after finding only one project among unrelated events', fakeAsync(() => {
     relay.fetchNostrProjects.and.returnValues(
-      Promise.resolve([announcement('angor1new'), ...noise(127)]),
+      Promise.resolve([announcement('angor1new'), ...noise(PAGE - 1)]),
       Promise.resolve([announcement('angor1older')]),
     );
     void service.fetchProjects();
@@ -125,13 +127,13 @@ describe('IndexerService discovery', () => {
   }));
 
   it('preserves cards and the cursor when discovery fails, then retries the same page', fakeAsync(() => {
-    relay.fetchNostrProjects.and.resolveTo(Array.from({ length: 128 }, (_, i) => announcement(`angor1${i}`)));
+    relay.fetchNostrProjects.and.resolveTo(Array.from({ length: PAGE }, (_, i) => announcement(`angor1${i}`)));
     void service.fetchProjects();
     flushMicrotasks();
     relay.fetchNostrProjects.and.rejectWith(new Error('Project discovery timed out. Please retry.'));
     void service.loadMore();
     flushMicrotasks();
-    expect(service.projects().length).toBe(128);
+    expect(service.projects().length).toBe(PAGE);
     expect(service.isComplete()).toBeFalse();
     expect(service.discoveryError()).toContain('timed out');
     const cursor = relay.fetchNostrProjects.calls.mostRecent().args[1];
@@ -139,7 +141,7 @@ describe('IndexerService discovery', () => {
     void service.fetchProjects();
     flushMicrotasks();
     expect(relay.fetchNostrProjects.calls.mostRecent().args[1]).toBe(cursor);
-    expect(service.projects().length).toBe(129);
+    expect(service.projects().length).toBe(PAGE + 1);
     expect(service.discoveryError()).toBeNull();
   }));
 
