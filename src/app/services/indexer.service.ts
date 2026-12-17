@@ -135,7 +135,9 @@ interface MempoolAddressResponse {
 })
 export class IndexerService {
   // Relay events are not project cards: kind 3030 also contains unrelated data.
-  private readonly LIMIT = 128;
+  // One relay page covers the whole kind-3030 set today (~470 events, ~83% of them
+  // for other networks), so a single request replaces several relay<->validate rounds.
+  private readonly LIMIT = 500;
   private readonly PROJECT_PAGE_SIZE = 8;
   private indexerFallback: Promise<string> | null = null;
   private indexerUrl = 'https://test.indexer.angor.io/';
@@ -1070,6 +1072,9 @@ export class IndexerService {
     // Several announcements may reference one address. Validate the on-chain
     // event ID for each, while sharing the address lookup across duplicates.
     const lookups = new Map<string, ReturnType<IndexerService['fetchProjectFromMempool']>>();
+    const pendingProfileKeys = new Set<string>();
+    let profileFlush: ReturnType<typeof setTimeout> | undefined;
+    let validCount = 0;
     const results = await Promise.allSettled(
       candidates.map(async ({ event, details }) => {
         const projectId = details.projectIdentifier;
@@ -1100,69 +1105,55 @@ export class IndexerService {
         });
 
         console.log(`[Angor Debug] Validate ${projectId}: valid`);
-        return {
-          event,
+        // Stream each verified card into the view as soon as its lookup resolves,
+        // instead of waiting for the slowest address in the whole batch.
+        const project: IndexedProject = {
+          founderKey: onChain.founderKey,
+          nostrEventId: onChain.nostrEventId,
+          projectIdentifier: projectId,
+          createdOnBlock: onChain.createdOnBlock,
+          trxId: onChain.trxId,
           details,
-          onChain,
+          details_created_at: event.created_at,
+          verified: true,
+          metadata: undefined,
+          metadata_created_at: undefined,
+          stats: undefined,
+          content: undefined,
+          content_created_at: undefined,
+          members: undefined,
+          members_created_at: undefined,
+          media: undefined,
+          media_created_at: undefined,
+          externalIdentities: undefined,
+          externalIdentities_created_at: undefined,
         };
+        this._allProjects.update((existing) =>
+          existing.some(p => p.projectIdentifier === projectId) ? existing : [...existing, project]
+        );
+        validCount++;
+        if (details.nostrPubKey) {
+          pendingProfileKeys.add(details.nostrPubKey);
+          // Batch profile requests from cards that resolve close together.
+          if (!profileFlush) {
+            profileFlush = setTimeout(() => {
+              profileFlush = undefined;
+              if (generation !== this.discoveryGeneration) return;
+              const keys = [...pendingProfileKeys];
+              pendingProfileKeys.clear();
+              if (keys.length > 0) this.relay.fetchProfile(keys);
+            }, 100);
+          }
+        }
+        return project;
       })
     );
 
     if (generation !== this.discoveryGeneration) return;
 
-    // Add valid projects to the view
-    const validProjects: IndexedProject[] = [];
-    for (const settled of results) {
-      if (settled.status === 'rejected' || !settled.value) continue;
-      const result = settled.value;
-      validProjects.push({
-        founderKey: result.onChain.founderKey,
-        nostrEventId: result.onChain.nostrEventId,
-        projectIdentifier: result.details.projectIdentifier,
-        createdOnBlock: result.onChain.createdOnBlock,
-        trxId: result.onChain.trxId,
-        details: result.details,
-        details_created_at: result.event.created_at,
-        verified: true,
-        metadata: undefined,
-        metadata_created_at: undefined,
-        stats: undefined,
-        content: undefined,
-        content_created_at: undefined,
-        members: undefined,
-        members_created_at: undefined,
-        media: undefined,
-        media_created_at: undefined,
-        externalIdentities: undefined,
-        externalIdentities_created_at: undefined,
-      });
-    }
-
-    if (validProjects.length > 0) {
-      this._allProjects.update((existing) => {
-        const merged = [...existing];
-        const ids = new Set(existing.map(p => p.projectIdentifier));
-        for (const project of validProjects) {
-          if (!ids.has(project.projectIdentifier)) {
-            merged.push(project);
-            ids.add(project.projectIdentifier);
-          }
-        }
-        return merged;
-      });
-
-      // Fetch profiles for newly validated projects
-      const nostrPubKeys = validProjects
-        .map(p => p.details?.nostrPubKey)
-        .filter((k): k is string => !!k);
-      if (nostrPubKeys.length > 0) {
-        this.relay.fetchProfile(nostrPubKeys);
-      }
-    }
-
     // Decrease validating count
     this.validatingCount.update(c => Math.max(0, c - candidates.length));
-    console.log(`[Angor Debug] Validation complete: ${validProjects.length}/${candidates.length} valid, total projects now ${this._allProjects().length}`);
+    console.log(`[Angor Debug] Validation complete: ${validCount}/${candidates.length} valid, total projects now ${this._allProjects().length}`);
 
     // Persist validated projects for instant display on next page load
     this.saveProjectsToCache();
