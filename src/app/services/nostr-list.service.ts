@@ -1,5 +1,5 @@
 import { Injectable, effect, signal } from '@angular/core';
-import { NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
+import NDK, { NDKEvent, NDKRelaySet, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import { RelayService } from './relay.service';
 import { SimplePool, type Event as NostrEvent } from 'nostr-tools';
 import { NostrAuthService } from './nostr-auth.service';
@@ -504,6 +504,16 @@ export class NostrListService {
   }
 
   /**
+   * Restrict admin-list queries to relays that are actually connected. Without a
+   * relaySet NDK waits for EOSE from every pool relay (including dead ones such
+   * as relay.damus.io -> HTTP 403), stalling project discovery.
+   */
+  private connectedRelaySet(ndk: NDK): NDKRelaySet | undefined {
+    const connected = ndk.pool.connectedRelays();
+    return connected.length > 0 ? new NDKRelaySet(new Set(connected), ndk) : undefined;
+  }
+
+  /**
    * Search all Nostr deny lists (kind 30000) from multiple admin users.
    * Returns a map of adminPubkey → list of denied Nostr hex pubkeys.
    */
@@ -518,7 +528,11 @@ export class NostrListService {
       };
 
       // Always bypass cache — fetch fresh from relays on every hub load
-      const events = await ndk.fetchEvents(filter, { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY });
+      const events = await ndk.fetchEvents(filter, {
+        closeOnEose: true,
+        cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+        relaySet: this.connectedRelaySet(ndk),
+      });
       const denyListMap = new Map<string, string[]>();
 
       for (const event of events) {
@@ -825,7 +839,10 @@ export class NostrListService {
         authors: adminPubkeys,
       };
 
-      const events = await ndk.fetchEvents(filter);
+      const events = await ndk.fetchEvents(filter, {
+        closeOnEose: true,
+        relaySet: this.connectedRelaySet(ndk),
+      });
       const whiteListMap = new Map<string, string[]>();
 
       for (const event of events) {
